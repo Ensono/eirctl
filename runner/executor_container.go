@@ -8,7 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
+	"path"
 	"strings"
 	"time"
 
@@ -136,7 +136,9 @@ func (e *ContainerExecutor) Execute(ctx context.Context, job *Job) ([]byte, erro
 		remoteDir = job.Dir
 	}
 	// everything in the container is relative to the `/eirctl` directory
-	wd := filepath.Join("/eirctl", remoteDir)
+	// we want to use a path.Join to avoid any issues with different OS path separators
+	// this is the target in the container which currently only supports Linux paths
+	wd := path.Join("/eirctl", remoteDir)
 	// adding the opiniated PWD into the Container Env as per the wd variable
 	cEnv := utils.ConvertEnv(utils.ConvertToMapOfStrings(
 		job.Env.Merge(variables.FromMap(map[string]string{"PWD": wd})).
