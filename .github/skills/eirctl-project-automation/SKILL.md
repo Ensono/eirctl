@@ -43,7 +43,7 @@ When working in the `eirctl` repo, prefer the existing automation in the root co
 3. Reuse the repo's current tasks and pipelines before adding new ones, especially:
     - `eirctl build:binary`
     - `eirctl test:unit`
-    - `eirctl lints`
+    - `eirctl lint:vuln:scan`
     - `eirctl tidy`
     - `eirctl show:coverage`
     - `eirctl generate_own_schema`
@@ -71,7 +71,7 @@ Repo-validated inspection commands in this repository:
 Repo task examples below are valid command shapes, but some require extra inputs or host capabilities to succeed:
 
 - `eirctl build:binary` and `eirctl build:container` depend on template values such as `.Version` and `.Revision` being available in the task context.
-- `eirctl tidy`, `eirctl test:unit`, `eirctl lints`, and `eirctl show:coverage` depend on working container execution in this environment.
+- `eirctl tidy`, `eirctl test:unit`, `eirctl lint:vuln:scan`, and `eirctl show:coverage` depend on working container execution in this environment.
 - `eirctl generate_own_schema` may require outbound network access and a trusted CA chain for Go module downloads.
 
 ## Installation Guidance
@@ -110,7 +110,7 @@ Recommended context choices:
 - Use an executable context only when a host-installed binary is intentionally part of the workflow.
 - Leave a task without a context only for simple shell-safe logic that is genuinely portable, or when Docker itself is the tool being exercised.
 
-In the `eirctl` repo specifically, check whether one of the existing contexts already fits before adding another, for example `go1x`, `golint`, `goreleaser`, `bash`, `yamllint`, `trivy:container`, or `sonar`.
+In the `eirctl` repo specifically, check whether one of the existing contexts already fits before adding another, for example `go1x`, `golint`, `goreleaser`, `bash`, `yamllint`, or `trivy:container`.
 
 Container contexts should prefer pinned image tags over `latest`.
 
@@ -175,27 +175,25 @@ Before executing a command:
 
 When deciding whether an example is safe to run immediately, separate commands into these groups:
 
-- Inspection-only: `eirctl --version`, `eirctl validate`, `eirctl list`, `eirctl show <name>`, `eirctl graph <pipeline-name>`.
+- Definition inspection (loading imports may download or write files): `eirctl --version`, `eirctl validate`, `eirctl list`, `eirctl show <name>`, `eirctl graph <pipeline-name>`.
 - Repo-local but environment-dependent: tasks using container contexts, Docker socket access, network downloads, or required template variables.
-- Credential-dependent: tasks such as `sonar:scanner:cli` that require secrets or service auth.
+- Credential-dependent: tasks that require secrets or service auth.
 - Illustrative cross-project examples: examples such as Terraform workflows that show the intended pattern but are not guaranteed to exist in the current repo.
 
 Use `--` to forward extra arguments when the task is designed to consume them:
 
 - `eirctl run task lint:yaml -- docs/example.yaml`
-- `eirctl run task sonar:scanner:cli -- -Dsonar.projectVersion=0.0.13`
 - `eirctl run task terraform:plan -- -var-file=dev.tfvars`
 
 Be explicit about what those examples mean:
 
 - In this repo, `eirctl run task lint:yaml -- docs/example.yaml` is a valid example of argument forwarding, but the underlying task still lints `.` and appends `.Args`; it is not limited to only the forwarded file.
-- In this repo, `eirctl run task sonar:scanner:cli -- ...` is a valid command shape, but it requires `SONAR_TOKEN` and usually project-specific scanner settings.
 - `eirctl run task terraform:plan -- ...` is an illustrative example for projects that define Terraform tasks. Do not assume it exists in the current repo unless `eirctl list` or `eirctl show <name>` confirms it.
 
 For repo task execution examples, state prerequisites up front:
 
 - If a task uses a container context, mention that container runtime access and any required socket mounts must work first.
-- If a task interpolates build metadata such as `.Version` or `.Revision`, mention that these values must be provided by the config, environment, or invoking workflow.
+- If a task interpolates build metadata such as `.Version` or `.Revision`, mention that these must be supplied as task/pipeline variables or with `--set`, explicitly mapping environment values when used.
 - If a task downloads modules or images, mention that network access and certificate trust must be available.
 
 ## CI and Reproducibility
@@ -206,7 +204,6 @@ For CI workflows:
 - Use `eirctl generate` when the project wants CI config generated from eirctl pipelines.
 - Keep local and CI behavior aligned by using the same task names and contexts.
 - Avoid installing language or toolchain dependencies differently in CI when the `eirctl` context already defines them.
-- For trusted workflow command changes, check candidate YAML with the protected-base checker and land any needed reviewed policy and helper updates before switching the workflow.
 
 ## Safety
 
@@ -214,7 +211,7 @@ For CI workflows:
 - Do not run destructive or publishing tasks such as `terraform apply`, `terraform destroy`, `helm upgrade`, `kubectl delete`, `goreleaser`, or image pushes without explicit user approval.
 - Do not expose secrets in task definitions, command output, or examples.
 - Prefer synthetic placeholder values in documentation and tests.
-- If a command needs a secret such as `SONAR_TOKEN`, state that prerequisite plainly and do not attempt to source or echo the secret.
+- If a command needs a secret, state that prerequisite plainly and do not attempt to source or echo the secret.
 - If a command failed because of host constraints such as Docker socket permissions or TLS trust, report that as an environment prerequisite rather than implying the command syntax is wrong.
 
 ## Agent Checklist
@@ -224,10 +221,10 @@ Before direct tool execution, confirm:
 - Is there an `eirctl.yaml`?
 - Has `eirctl validate` passed?
 - Does `eirctl list` or `eirctl show <name>` already expose the needed task, pipeline, or context?
-- In the `eirctl` repo, does an existing task such as `build:binary`, `test:unit`, `lints`, `tidy`, or `generate_own_schema` already cover the workflow?
+- In the `eirctl` repo, does an existing task such as `build:binary`, `test:unit`, `lint:vuln:scan`, `tidy`, or `generate_own_schema` already cover the workflow?
 - Is there an existing context that already pins the toolchain?
 - Should a new task or context be added instead of running the command directly?
-- Is this command inspection-only, environment-dependent, credential-dependent, or just illustrative for another project?
+- Is this command definition inspection, environment-dependent, credential-dependent, or just illustrative for another project?
 - If it is environment-dependent, have container runtime access, network access, certificate trust, and required template values been checked?
 - If it is credential-dependent, has the user explicitly supplied the required secret out of band?
 - If the change touches shared automation or schemas, have the relevant repo tasks been rerun?
