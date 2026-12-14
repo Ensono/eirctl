@@ -9,6 +9,28 @@ fail() {
   exit 1
 }
 
+go_version=$(awk '$1 == "go" {print $2}' go.mod)
+[[ "$go_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'go.mod must select an exact Go patch'
+check_go_pin() {
+  local file=$1 pattern=$2 pins pin
+  pins=$(grep -Eo "$pattern" "$file") || fail "missing Go pin in $file"
+  while read -r pin; do
+    [[ "$pin" =~ ([0-9]+\.[0-9]+\.[0-9]+)$ && "${BASH_REMATCH[1]}" == "$go_version" ]] ||
+      fail "$file selects $pin; expected Go $go_version"
+  done <<< "$pins"
+}
+for file in .github/workflows/*.yml .github/workflows/*.yaml; do
+  if [[ -f "$file" ]] && grep -q 'uses: actions/setup-go@' "$file"; then
+    check_go_pin "$file" 'go-version:[[:space:]]*"?[^"[:space:]]+'
+  fi
+done
+for file in Dockerfile Dockerfile.pwsh shared/build/go/eirctl.yaml docs/ci-security.adoc; do
+  check_go_pin "$file" 'golang:[^-@[:space:]]+'
+done
+for file in README.md CONTRIBUTING.md docs/ci-security.adoc; do
+  check_go_pin "$file" 'Go `?[0-9]+\.[0-9]+(\.[0-9]+)?'
+done
+
 context_files=(eirctl.yaml shared/build/go/eirctl.yaml)
 for file in "${context_files[@]}"; do
   while IFS= read -r image; do

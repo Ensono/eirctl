@@ -50,7 +50,13 @@ jobs:
         with:
           go-version: 1.27.5
       - name: Check immutable CI dependencies
-        run: scripts/check-immutable-ci-dependencies.sh
+        run: |
+          scripts/check-immutable-ci-dependencies.sh
+          bash scripts/check-immutable-ci-dependencies_test.sh
+      - name: Check release integrity policies
+        run: |
+          bash scripts/release-checksums_test.sh
+          bash scripts/check-release-versioning_test.sh
       - name: Check CODEOWNERS coverage
         run: scripts/check-codeowners.sh
       - name: Linters

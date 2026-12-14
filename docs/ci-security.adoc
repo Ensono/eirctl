@@ -43,14 +43,42 @@ dependency, dynamically selected algorithm, TLS configuration, or cryptographic
 operation. The repository's existing default CodeQL code scanning remains
 separate.
 
+The Linux/amd64, CGO-disabled baseline at `ed7caf3` is one SHA256
+operation in `internal/config/loader.go`. The workflow checks this baseline;
+review the check when moving or replacing that operation. It does not inventory
+other platform-specific builds, SSH key handling or negotiated TLS algorithms.
+An isolated fixture database exercises SHA256 and SHA512 and probes Ed25519
+verification, which the current models do not report. Fixture results appear
+in the job summary, not in the project SARIF.
+
+The pinned CodeQL action selects its linked CLI bundle, including the Go
+library, rather than separately installing packs from a registry. The
+`crypto-versions.txt` artifact records the CLI and `codeql/go-all` versions.
+Review the fixture and baseline results when upgrading that bundle.
+
 === Release provenance
 
 Production binary releases include a signed GitHub attestation bundle and its
-in-toto envelope. Verify a downloaded binary with
-`gh attestation verify PATH/TO/BINARY --repo Ensono/eirctl`. The bundle can
-also be supplied with `--bundle release.sigstore.json` for offline verification;
-see GitHub's attestation documentation for trusted-root requirements. The
-provenance covers the production binaries, not GitHub's automatically
+in-toto envelope. `SHA256SUMS` checks file integrity, but a checksum downloaded
+alongside a binary does not authenticate the release. Obtain the full expected
+commit SHA independently from the reviewed merge on protected `main` and
+confirm that the intended release tag points to it. Do not derive the expected
+SHA from the bundle being verified. Set `EXPECTED_COMMIT_SHA` and `BINARY`
+to that SHA and the downloaded binary's path, then run:
+
+[source,bash]
+----
+gh attestation verify "$BINARY" --repo Ensono/eirctl \
+  --signer-workflow Ensono/eirctl/.github/workflows/release.yml \
+  --source-ref refs/heads/main --source-digest "$EXPECTED_COMMIT_SHA"
+----
+
+For offline verification, prepare `gh attestation trusted-root > trusted_root.jsonl`
+on a trusted connected machine and transfer that file independently. Append
+`--bundle release.sigstore.json --custom-trusted-root trusted_root.jsonl`
+to the command above. Verification ties the binary digest to the expected
+workflow and source revision; it does not establish that the code is safe.
+The provenance covers the production binaries, not GitHub's automatically
 generated source archives, debug prereleases, or the separately published
 container images. Scorecard considers previous releases and prereleases too,
 so a score of 10 is not guaranteed by this change.
@@ -92,9 +120,12 @@ Trusted release workflows use the literal
 variable. The release job fails closed before GitVersion, builds,
 registry login, tagging, or publication if protected `main` has
 advanced or the completed upstream run does not match. Release checkouts
-never persist credentials. The binary release job has job-level
-`contents: write`, used to create the Git Data API tag after the build
-and to publish the GitHub Release.
+never persist credentials. The read-only build job checks all seven binaries
+and passes an immutable artifact ID and checksum manifest digest to a fresh
+`prod` runner. That runner rechecks the revision, file set and digests without
+executing build outputs. Only this job has `id-token: write` and
+`attestations: write` for provenance and `contents: write` for publication.
+It verifies every binary and the complete signed subject list before tagging.
 
 === Transition to GitHub quality reporting
 

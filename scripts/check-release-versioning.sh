@@ -53,7 +53,7 @@ debug=.github/workflows/debug-build.yml
 debug_request=.github/workflows/debug-build-request.yml
 
 # Binary metadata and Git/GitHub Release tags own one presentation v.
-require_text '--set Version=v${SEMVER}' "$release"
+require_text '--set "Version=v${SEMVER}"' "$release"
 require_text '-f tag="v${SEMVER}"' "$release"
 require_text 'tag_name: v${{ needs.set-version-tag.outputs.semVer }}' "$release"
 

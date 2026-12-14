@@ -28,6 +28,7 @@ jobs:
         uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934
         with:
           languages: go
+          tools: linked
           build-mode: manual
       - name: Build Go packages for extraction
         env:
@@ -45,11 +46,34 @@ jobs:
           CODEQL: ${{ steps.init.outputs.codeql-path }}
           DATABASE: ${{ fromJSON(steps.database.outputs.db-locations).go }}
         run: |
+          "$CODEQL" version > crypto-versions.txt
+          "$CODEQL" resolve packs --kind=library | grep -F 'codeql/go-all' >> crypto-versions.txt
           "$CODEQL" database analyze "$DATABASE" .github/codeql/crypto-inventory.ql \
             --format=sarifv2.1.0 --output=crypto-inventory.sarif
+          jq -e 'any(.runs[].results[]; .message.text == "Modeled cryptographic algorithm: SHA256." and
+            .locations[0].physicalLocation.artifactLocation.uri == "internal/config/loader.go")' crypto-inventory.sarif
+      - name: Exercise crypto models in an isolated fixture database
+        env:
+          CODEQL: ${{ steps.init.outputs.codeql-path }}
+          CGO_ENABLED: "0"
+        run: |
+          fixture="$RUNNER_TEMP/crypto-fixture"
+          (
+            cd .github/codeql/testdata
+            "$CODEQL" database create "$fixture" --language=go \
+              --command="go build -mod=readonly -a fixture.go"
+          )
+          "$CODEQL" database analyze "$fixture" .github/codeql/crypto-inventory.ql \
+            --format=sarifv2.1.0 --output="$RUNNER_TEMP/fixture.sarif"
+          jq -e '[.runs[].results[] | select(.locations[0].physicalLocation.artifactLocation.uri == "fixture.go") |
+            .message.text] | contains(["Modeled cryptographic algorithm: SHA256.", "Modeled cryptographic algorithm: SHA512."])' \
+            "$RUNNER_TEMP/fixture.sarif"
+          jq -r '.runs[].results[].message.text' "$RUNNER_TEMP/fixture.sarif" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: crypto-inventory
-          path: crypto-inventory.sarif
+          path: |
+            crypto-inventory.sarif
+            crypto-versions.txt
           if-no-files-found: error
           retention-days: 30
