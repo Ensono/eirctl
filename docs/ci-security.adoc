@@ -10,7 +10,7 @@ updated to `v0.64.0`.
 === Immutable execution dependency evidence
 
 References retain their readable tag and pin the manifest digest in the
-maintained task-runner configuration. The Go image digest was resolved on
+maintained task-runner configuration. The Go and lint image digests were resolved on
 2026-12-14.
 
 [cols=",,",options="header",]
@@ -22,8 +22,8 @@ maintained task-runner configuration. The Go image digest was resolved on
 |`go1x` |`mirror.gcr.io/golang:1.27.5-trixie`
 |`sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c`
 
-|`golint` |`mirror.gcr.io/golangci/golangci-lint:v2.13.2-alpine`
-|`sha256:da1f79b184ff1d98781648407d05a99b9cba7b282aa3416b0a0eac102a3b0557`
+|`golint` |`mirror.gcr.io/golangci/golangci-lint:v2.16.0-alpine`
+|`sha256:6f57a3cf4ec1cfcfc6d7f17eaf42b139372d760baa4b4ef11323d72d0be28ad5`
 
 |`goreleaser` |`ghcr.io/goreleaser/goreleaser:v2.14.3`
 |`sha256:848430a900a83ca0e18f2f149fb4ddcdaea74a667aa07224268b97d448833591`
