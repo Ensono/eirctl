@@ -1,8 +1,6 @@
 module github.com/Ensono/eirctl
 
-go 1.27.0
-
-toolchain go1.27.1
+go 1.27.5
 
 require (
 	dario.cat/mergo v1.0.2
@@ -121,7 +119,7 @@ require (
 	go.opentelemetry.io/otel/sdk/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	golang.org/x/time v0.11.0 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect

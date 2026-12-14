@@ -30,3 +30,8 @@ reason = "Docker archive extraction is daemon-side; eirctl does not upload archi
 id = "GO-2026-5932"
 ignoreUntil = 2027-02-19
 reason = "eirctl imports golang.org/x/crypto/ssh but does not import or use the unsafe openpgp package. Tracked in #149."
+
+[[IgnoredVulns]]
+id = "GO-2026-7067"
+effectiveUntil = 2027-02-19
+reason = "Assessed eirctl builds exclude the Docker Swarm overlay driver; external daemons remain at risk. Evidence: #242."

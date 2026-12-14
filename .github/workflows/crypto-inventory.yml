@@ -1,0 +1,55 @@
+name: Cryptography inventory
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "31 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inventory:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.27.5
+          cache: false
+      - name: Initialize CodeQL
+        id: init
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934
+        with:
+          languages: go
+          build-mode: manual
+      - name: Build Go packages for extraction
+        env:
+          CGO_ENABLED: "0"
+        run: go build -mod=readonly ./...
+      - name: Finalize CodeQL database
+        id: database
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934
+        with:
+          skip-queries: true
+          upload: never
+          upload-database: false
+      - name: Inventory modeled cryptographic operations
+        env:
+          CODEQL: ${{ steps.init.outputs.codeql-path }}
+          DATABASE: ${{ fromJSON(steps.database.outputs.db-locations).go }}
+        run: |
+          "$CODEQL" database analyze "$DATABASE" .github/codeql/crypto-inventory.ql \
+            --format=sarifv2.1.0 --output=crypto-inventory.sarif
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crypto-inventory
+          path: crypto-inventory.sarif
+          if-no-files-found: error
+          retention-days: 30

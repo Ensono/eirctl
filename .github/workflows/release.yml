@@ -14,7 +14,7 @@ permissions:
 jobs:
   set-version-tag:
     if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       semVer: ${{ steps.gitversion.outputs.semVer }}
     steps:
@@ -50,7 +50,9 @@ jobs:
     if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main' }}
     permissions:
       contents: write
-    runs-on: ubuntu-24.04
+      id-token: write
+      attestations: write
+    runs-on: ubuntu-26.04
     environment: prod
     needs: set-version-tag
     env:
@@ -71,13 +73,26 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: 1.27.1
+          go-version: 1.27.5
 
       - name: build binaries
         run: |
           echo "Version: v$SEMVER"
           echo "Revision: ${{ github.event.workflow_run.head_sha }}"
           go run cmd/main.go run pipeline build:binary --set Version=v${SEMVER} --set Revision=${{ github.event.workflow_run.head_sha }}
+
+      - name: Attest release binaries
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: ./bin/*
+
+      - name: Prepare release provenance
+        env:
+          BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          cp "$BUNDLE_PATH" release.sigstore.json
+          jq -ce '.dsseEnvelope | select(.payload and .payloadType and (.signatures | length > 0))' "$BUNDLE_PATH" > release.intoto.jsonl
 
       - name: Create annotated release tag with step-scoped credentials
         env:
@@ -101,5 +116,9 @@ jobs:
           # TODO: add additional info to the release
           generate_release_notes: true
           token: ${{ secrets.GITHUB_TOKEN }}
-          files: ./bin/*
+          files: |
+            ./bin/*
+            release.sigstore.json
+            release.intoto.jsonl
+          fail_on_unmatched_files: true
           prerelease: false
