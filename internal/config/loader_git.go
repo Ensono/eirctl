@@ -63,11 +63,12 @@ var (
 )
 
 type GitSource struct {
-	SshConfig *SSHConfigAuth
-	repo      *git.Repository
-	gcOpts    *git.CloneOptions
-	yamlPath  string
-	tag       string
+	SshConfig      *SSHConfigAuth
+	repo           *git.Repository
+	gcOpts         *git.CloneOptions
+	yamlPath       string
+	tag            string
+	legacyEndpoint string
 	// entry is the file or directory options struct to check out and store as a file or parse as a ConfigDefinition
 	entry schema.ImportEntry
 }
@@ -139,10 +140,9 @@ func NewGitSource(entry schema.ImportEntry) (*GitSource, error) {
 	case "http":
 		return nil, securehttp.ErrHTTPSRequired
 	case "file":
-		path := strings.TrimPrefix(gitConn.url.String(), "file://")
-		endpoint, err := transport.NewEndpoint(path)
-		if err != nil || endpoint.Protocol != "file" {
-			return nil, fmt.Errorf("%w: file Git imports require a local path", ErrIncorrectlyFormattedGit)
+		path, err := gitFilePath(gitConn.url)
+		if err != nil {
+			return nil, err
 		}
 		gs.gcOpts.URL = path
 	default:
@@ -155,8 +155,35 @@ func NewGitSource(entry schema.ImportEntry) (*GitSource, error) {
 	return gs, nil
 }
 
+func gitFilePath(u *url.URL) (string, error) {
+	path := strings.TrimPrefix(u.String(), "file://")
+	endpoint, err := transport.NewEndpoint(path)
+	if err != nil || endpoint.Protocol != "file" {
+		return "", fmt.Errorf("%w: file Git imports require a local path", ErrIncorrectlyFormattedGit)
+	}
+	return path, nil
+}
+
 // Clone calls the git clone operation
 func (gs *GitSource) Clone() (err error) {
+	// go-git resolves SSH config again before dialing, including overriding ports.
+	if gs.legacyEndpoint != "" && gitssh.DefaultSSHConfig != nil {
+		host, port, err := net.SplitHostPort(gs.legacyEndpoint)
+		if err != nil {
+			return err
+		}
+		if resolvedHost := gitssh.DefaultSSHConfig.Get(host, "Hostname"); resolvedHost != "" {
+			if resolvedPort := gitssh.DefaultSSHConfig.Get(host, "Port"); resolvedPort != "" {
+				if n, err := strconv.Atoi(resolvedPort); err == nil {
+					port = strconv.Itoa(n)
+				}
+			}
+			resolvedAddress := net.JoinHostPort(resolvedHost, port)
+			if !strings.EqualFold(resolvedAddress, gs.legacyEndpoint) {
+				return fmt.Errorf("%w: SSH endpoint %s differs from legacy compatibility endpoint %s", ErrGitOperation, resolvedAddress, gs.legacyEndpoint)
+			}
+		}
+	}
 	if gs.repo, err = git.Clone(memory.NewStorage(), nil, gs.gcOpts); err != nil {
 		return err
 	}
@@ -573,6 +600,17 @@ func (gs *GitSource) getGitSSHAuth(host, port string) (*gitSSHAuth, error) {
 			return nil, fmt.Errorf("%w: legacy SSH cipher compatibility requires host-key verification", ErrGitOperation)
 		}
 		logrus.Warnf("SSH AES-CTR compatibility enabled for %s", address)
+	}
+	if allowLegacyRSA || slices.Contains(cfg.Ciphers, ssh.CipherAES128CTR) {
+		expectedAddress := net.JoinHostPort(sshConf.Hostname, sshConf.Port)
+		gs.legacyEndpoint = expectedAddress
+		verifyHostKey := hostKeyCallback
+		hostKeyCallback = func(hostname string, remote net.Addr, key ssh.PublicKey) error {
+			if !strings.EqualFold(hostname, expectedAddress) {
+				return fmt.Errorf("%w: SSH endpoint %s differs from legacy compatibility endpoint %s", ErrGitOperation, hostname, expectedAddress)
+			}
+			return verifyHostKey(hostname, remote, key)
+		}
 	}
 	return &gitSSHAuth{
 		config: cfg,

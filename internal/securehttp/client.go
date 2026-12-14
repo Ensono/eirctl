@@ -37,6 +37,9 @@ func NewClient() *http.Client {
 func newClient(roots *x509.CertPool) *http.Client {
 	transport := defaultTransport.Clone()
 	transport.TLSClientConfig = ClientTLS(roots)
+	//lint:ignore SA1019 Clearing the deprecated hook prevents bypassing TLS verification.
+	transport.DialTLS = nil //nolint:staticcheck // Clear the legacy TLS bypass hook.
+	transport.DialTLSContext = nil
 	return &http.Client{
 		Transport: transport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {

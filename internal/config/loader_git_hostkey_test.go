@@ -14,6 +14,7 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,6 +25,135 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 )
+
+type redirectSSHConfig struct {
+	port string
+}
+
+func (c redirectSSHConfig) Get(_ string, key string) string {
+	switch key {
+	case "Hostname":
+		return "127.0.0.1"
+	case "Port":
+		return c.port
+	default:
+		return ""
+	}
+}
+
+func TestCloneRejectsLegacyExceptionAtReResolvedEndpoint(t *testing.T) {
+	for _, mode := range []string{"CTR", "RSA"} {
+		t.Run(mode, func(t *testing.T) {
+			listener, err := net.Listen("tcp4", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer listener.Close()
+			_, port, err := net.SplitHostPort(listener.Addr().String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			allowedPort := "1"
+			if port == allowedPort {
+				allowedPort = "2"
+			}
+			allowedAddress := net.JoinHostPort("127.0.0.1", allowedPort)
+			previous := gitssh.DefaultSSHConfig
+			gitssh.DefaultSSHConfig = redirectSSHConfig{port: port}
+			t.Cleanup(func() { gitssh.DefaultSSHConfig = previous })
+
+			identity, err := ssh.MarshalPrivateKey(newEd25519Key(t), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			identityPath := filepath.Join(t.TempDir(), "identity")
+			if err := os.WriteFile(identityPath, pem.EncodeToMemory(identity), 0600); err != nil {
+				t.Fatal(err)
+			}
+			var hostKey any = newEd25519Key(t)
+			if mode == "RSA" {
+				hostKey, err = rsa.GenerateKey(rand.Reader, 1024)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			host, err := ssh.NewSignerFromKey(hostKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			knownHosts := writeKnownHosts(t, knownhosts.Normalize(listener.Addr().String()), host.PublicKey())
+			configPath := filepath.Join(t.TempDir(), "config")
+			text := fmt.Sprintf("Host 127.0.0.1\n  IdentityFile %q\n  UserKnownHostsFile %q\n", identityPath, knownHosts)
+			if err := os.WriteFile(configPath, []byte(text), 0600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv(GitSshCommandVar, fmt.Sprintf("ssh -F %q", configPath))
+			t.Setenv(GitSshPassphrase, "")
+			if err := os.Unsetenv(GitSshPassphrase); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv(sshStrictVar, "")
+			t.Setenv(sshLegacyCTRVar, "")
+			t.Setenv(sshLegacyRSAVar, "")
+			if mode == "CTR" {
+				t.Setenv(sshLegacyCTRVar, allowedAddress)
+			} else {
+				t.Setenv(sshLegacyRSAVar, allowedAddress)
+			}
+			var authenticated atomic.Bool
+			var accepted atomic.Bool
+			serverConfig := &ssh.ServerConfig{PublicKeyCallback: func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) {
+				authenticated.Store(true)
+				return nil, nil
+			}}
+			if mode == "CTR" {
+				serverConfig.Ciphers = []string{ssh.CipherAES128CTR}
+				serverConfig.MACs = []string{ssh.HMACSHA256ETM}
+			}
+			serverConfig.AddHostKey(host)
+			done := make(chan error, 1)
+			go func() {
+				raw, err := listener.Accept()
+				if err != nil {
+					done <- err
+					return
+				}
+				defer raw.Close()
+				accepted.Store(true)
+				_ = raw.SetDeadline(time.Now().Add(5 * time.Second))
+				conn, _, _, err := ssh.NewServerConn(raw, serverConfig)
+				if err == nil {
+					conn.Close()
+				}
+				done <- err
+			}()
+			source, err := NewGitSource(schema.ImportEntry{Src: "git::ssh://" + allowedAddress + "/repo//config.yaml"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			clientConfig, err := source.gcOpts.Auth.(gitssh.AuthMethod).ClientConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = clientConfig.HostKeyCallback(listener.Addr().String(), listener.Addr(), host.PublicKey())
+			if err == nil || !strings.Contains(err.Error(), "differs from legacy compatibility endpoint") {
+				t.Fatalf("host key callback: got %v, want endpoint mismatch", err)
+			}
+			err = source.Clone()
+			listener.Close()
+			<-done
+			if err == nil || !strings.Contains(err.Error(), "differs from legacy compatibility endpoint") {
+				t.Fatalf("got %v, want endpoint mismatch", err)
+			}
+			if authenticated.Load() {
+				t.Fatal("authenticated to a different endpoint using a legacy exception")
+			}
+			if accepted.Load() {
+				t.Fatal("connected to a different endpoint using a legacy exception")
+			}
+		})
+	}
+}
 
 func testHostKey(t *testing.T) ssh.PublicKey {
 	t.Helper()

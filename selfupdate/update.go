@@ -40,6 +40,20 @@ type updateOsFSOpsIface interface {
 type osFsOps struct {
 }
 
+type closeOnceWriter struct {
+	io.WriteCloser
+	closed bool
+	err    error
+}
+
+func (w *closeOnceWriter) Close() error {
+	if !w.closed {
+		w.closed = true
+		w.err = w.WriteCloser.Close()
+	}
+	return w.err
+}
+
 func (o osFsOps) Rename(oldpath string, newpath string) error {
 	return os.Rename(oldpath, newpath)
 }
@@ -136,9 +150,10 @@ func (uc *UpdateCmd) AddToRootCommand(rootCmd *cobra.Command) {
 				// enrich error here
 				return err
 			}
-			fetchErr := uc.getVersionFn(cmd.Context(), uc.flags, f)
-			closeErr := f.Close()
-			if closeErr != nil && !errors.Is(closeErr, os.ErrClosed) {
+			writer := &closeOnceWriter{WriteCloser: f}
+			fetchErr := uc.getVersionFn(cmd.Context(), uc.flags, writer)
+			closeErr := writer.Close()
+			if closeErr != nil && !errors.Is(fetchErr, closeErr) {
 				fetchErr = errors.Join(fetchErr, closeErr)
 			}
 			if fetchErr != nil {

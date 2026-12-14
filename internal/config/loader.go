@@ -261,7 +261,11 @@ var getGetConfigFunc []ConfigFunc = []ConfigFunc{
 				if err := securehttp.RequireHTTPS(gitConn.url); err != nil {
 					return false, nil, err
 				}
-			case "ssh", "file":
+			case "file":
+				if _, err := gitFilePath(gitConn.url); err != nil {
+					return false, nil, err
+				}
+			case "ssh":
 			default:
 				return false, nil, ErrIncorrectlyFormattedGit
 			}

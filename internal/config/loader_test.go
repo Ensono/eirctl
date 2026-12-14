@@ -1410,6 +1410,33 @@ func TestPreviouslyCachedRemoteImportsRemainAvailable(t *testing.T) {
 	}
 }
 
+func TestCachedGitFileImportsRejectNestedTransports(t *testing.T) {
+	isolateConfigTestHome(t)
+	t.Setenv("EIRCTL_SSH_STRICT", "true")
+	cache := config.NewCache(os.Getenv("HOME"))
+	for _, source := range []string{
+		"git::file://ssh://example.test/repo//config.yaml",
+		"git::file://http://example.test/repo//config.yaml",
+	} {
+		t.Run(source, func(t *testing.T) {
+			if err := cache.Store(source, strings.NewReader("tasks:\n  cached:\n    command: echo cached\n")); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := config.NewGitSource(schema.ImportEntry{Src: source}); !errors.Is(err, config.ErrIncorrectlyFormattedGit) {
+				t.Fatalf("constructor: got %v, want invalid Git import", err)
+			}
+			local := filepath.Join(t.TempDir(), "eirctl.yaml")
+			if err := os.WriteFile(local, fmt.Appendf(nil, "import:\n  - %s\n", source), 0600); err != nil {
+				t.Fatal(err)
+			}
+			cl := config.NewConfigLoader(config.NewConfig())
+			if _, err := cl.Load(local); !errors.Is(err, config.ErrIncorrectlyFormattedGit) {
+				t.Fatalf("cached import: got %v, want invalid Git import", err)
+			}
+		})
+	}
+}
+
 func TestGitImportsUseCacheWithoutOptIn(t *testing.T) {
 	isolateConfigTestHome(t)
 	t.Setenv("EIRCTL_ALLOW_LEGACY_GIT", "")

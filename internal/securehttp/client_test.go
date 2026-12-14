@@ -1,11 +1,13 @@
 package securehttp
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"math/big"
 	"net"
 	"net/http"
@@ -14,6 +16,47 @@ import (
 	"testing"
 	"time"
 )
+
+func TestClientIgnoresInheritedTLSDialers(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	pool := x509.NewCertPool()
+	pool.AddCert(server.Certificate())
+	previousDial := defaultTransport.DialTLS
+	previousDialContext := defaultTransport.DialTLSContext
+	defer func() {
+		defaultTransport.DialTLS = previousDial
+		defaultTransport.DialTLSContext = previousDialContext
+	}()
+	for _, contextDialer := range []bool{false, true} {
+		t.Run(fmt.Sprint("context=", contextDialer), func(t *testing.T) {
+			called := false
+			dial := func() (net.Conn, error) {
+				called = true
+				return nil, errors.New("inherited TLS dialer called")
+			}
+			defaultTransport.DialTLS = nil
+			defaultTransport.DialTLSContext = nil
+			if contextDialer {
+				defaultTransport.DialTLSContext = func(context.Context, string, string) (net.Conn, error) { return dial() }
+			} else {
+				defaultTransport.DialTLS = func(string, string) (net.Conn, error) { return dial() }
+			}
+			client := newClient(pool)
+			defer client.CloseIdleConnections()
+			resp, err := client.Get(server.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if called {
+				t.Fatal("inherited TLS dialer was used")
+			}
+		})
+	}
+}
 
 func TestTLSNegotiation(t *testing.T) {
 	for _, tc := range []struct {

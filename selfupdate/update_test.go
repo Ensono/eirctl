@@ -44,6 +44,20 @@ type mockCloser struct {
 	io.Writer
 }
 
+type singleCloseWriter struct {
+	bytes.Buffer
+	closes   int
+	closeErr error
+}
+
+func (w *singleCloseWriter) Close() error {
+	w.closes++
+	if w.closes > 1 {
+		panic("writer closed more than once")
+	}
+	return w.closeErr
+}
+
 func (m mockCloser) Close() error {
 	return nil
 }
@@ -125,6 +139,42 @@ func TestUpdateRestoresExecutableOnRejectedTransport(t *testing.T) {
 	got, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(got, original) {
 		t.Fatalf("original executable not restored: got %q, err %v", got, err)
+	}
+}
+
+func TestUpdateClosesWriterOnce(t *testing.T) {
+	closeErr := errors.New("close failed")
+	for _, tc := range []struct {
+		name        string
+		customFetch bool
+		closeErr    error
+	}{
+		{name: "default fetcher"},
+		{name: "custom fetcher closes writer", customFetch: true},
+		{name: "custom fetcher ignores close error", customFetch: true, closeErr: closeErr},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := updateTLSServer(t, latestVersionHandler(t))
+			writer := &singleCloseWriter{closeErr: tc.closeErr}
+			opts := []selfupdate.Opt{selfupdate.WithOsFsOps(mockOsFsOps{
+				create: func(string) (io.WriteCloser, error) { return writer, nil },
+			})}
+			if tc.customFetch {
+				opts = append(opts, selfupdate.WithGetVersionFunc(func(_ context.Context, _ selfupdate.UpdateCmdFlags, w io.WriteCloser) error {
+					_ = w.Close()
+					return nil
+				}))
+			}
+			cmd := cmdHelper(t, io.Discard, io.Discard)
+			selfupdate.New("eirctl", server.URL, opts...).AddToRootCommand(cmd)
+			err := cmd.ExecuteContext(context.Background())
+			if !errors.Is(err, tc.closeErr) {
+				t.Fatalf("got %v, want %v", err, tc.closeErr)
+			}
+			if writer.closes != 1 {
+				t.Fatalf("got %d closes, want 1", writer.closes)
+			}
+		})
 	}
 }
 
