@@ -171,6 +171,7 @@ tasks:
     description: Builds Go binary
     command:
       - |
+        set -e
         mkdir -p .deps
         unset GOTOOLCHAIN
         ldflags="-s -w -X \"github.com/{{.RepoOwner}}/{{.BinName}}/cmd/eirctl.Version={{.Version}}\" -X \"github.com/{{.RepoOwner}}/{{.BinName}}/cmd/eirctl.Revision={{.Revision}}\" -extldflags -static"

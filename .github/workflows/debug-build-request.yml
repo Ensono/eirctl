@@ -16,7 +16,7 @@ jobs:
     if: >-
       github.event.issue.pull_request != null &&
       github.event.comment.body == '/build-debug'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       pull-requests: read
     outputs:
@@ -64,7 +64,7 @@ jobs:
 
   finalize:
     needs: [authorize, build]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       actions: read
       contents: read
