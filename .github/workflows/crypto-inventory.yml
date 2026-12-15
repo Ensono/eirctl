@@ -25,7 +25,7 @@ jobs:
           cache: false
       - name: Initialize CodeQL
         id: init
-        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3
         with:
           languages: go
           tools: linked
@@ -36,7 +36,7 @@ jobs:
         run: go build -mod=readonly ./...
       - name: Finalize CodeQL database
         id: database
-        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3
         with:
           skip-queries: true
           upload: never
