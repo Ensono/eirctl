@@ -17,7 +17,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"runtime"
 
 	"github.com/Ensono/eirctl/internal/securehttp"
@@ -194,13 +193,16 @@ func (uc *UpdateCmd) GetVersion(ctx context.Context, flags UpdateCmdFlags, w io.
 	specific := "download/%s"
 	latest := "latest/download"
 
-	releasePath := filepath.Join(fmt.Sprintf(specific, flags.Version), suffix)
-
+	releasePath := fmt.Sprintf(specific, flags.Version)
 	if flags.Version == "latest" {
-		releasePath = filepath.Join(latest, suffix)
+		releasePath = latest
 	}
 
-	link, err := url.Parse(fmt.Sprintf("%s/%s", flags.BaseUrl, EnrichFinalLink(releasePath)))
+	downloadURL, err := url.JoinPath(flags.BaseUrl, releasePath, EnrichFinalLink(suffix))
+	if err != nil {
+		return err
+	}
+	link, err := url.Parse(downloadURL)
 	if err != nil {
 		return err
 	}
