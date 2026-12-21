@@ -84,7 +84,7 @@ jobs:
         with:
           name: trivy-sarif
           path: reports
-      - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           sarif_file: reports/report.filesystem.sarif
           category: trivy
@@ -123,7 +123,7 @@ jobs:
         with:
           name: go-quality-sarif
           path: reports
-      - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           sarif_file: reports/go-quality.sarif
           category: go-quality
